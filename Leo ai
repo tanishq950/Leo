@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Leo AI Assistant</title>
+<style>
+  body { font-family: Arial, sans-serif; margin: 2rem; background: #f9f9f9; }
+  #chat { border: 1px solid #ccc; padding: 1rem; height: 400px; overflow-y: scroll; background: white; }
+  .message { margin: 0.5rem 0; }
+  .user { color: blue; text-align: right; }
+  .leo { color: green; text-align: left; }
+  #controls { margin-top: 1rem; }
+  button { padding: 0.5rem 1rem; font-size: 1rem; }
+  img { max-width: 100%; margin-top: 1rem; }
+</style>
+</head>
+<body>
+
+<h1>Leo AI Voice Assistant</h1>
+<div id="chat"></div>
+<div id="controls">
+  <button id="startBtn">Start Listening</button>
+  <button id="stopBtn" disabled>Stop Listening</button>
+</div>
+
+<script type="module">
+import Bytez from "https://cdn.jsdelivr.net/npm/bytez.js/+esm";
+
+const key = "b30eba58c99ffee86726ce18d317d695";
+const sdk = new Bytez(key);
+
+// Models
+const chatModel = sdk.model("jnjj/Bitnet-LLaMa3");
+const advancedChatModel = sdk.model("uukuguy/speechless-llama2-hermes-orca-platypus-wizardlm-13b");
+const imageModel = sdk.model("stabilityai/stable-diffusion-xl-base-1.0");
+
+// Speech
+const synth = window.speechSynthesis;
+const recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+recognition.interimResults = false;
+recognition.lang = 'en-US';
+
+const chatDiv = document.getElementById("chat");
+const startBtn = document.getElementById("startBtn");
+const stopBtn = document.getElementById("stopBtn");
+
+// Persistence: simple reminder storage
+const reminders = JSON.parse(localStorage.getItem("leoReminders") || "[]");
+
+function saveReminders() {
+  localStorage.setItem("leoReminders", JSON.stringify(reminders));
+}
+
+function appendMessage(text, sender) {
+  const msgDiv = document.createElement("div");
+  msgDiv.className = "message " + sender;
+  msgDiv.textContent = text;
+  chatDiv.appendChild(msgDiv);
+  chatDiv.scrollTop = chatDiv.scrollHeight;
+}
+
+function speak(text) {
+  const utter = new SpeechSynthesisUtterance(text);
+  synth.speak(utter);
+}
+
+async function handleCommand(inputText) {
+  const lowered = inputText.toLowerCase();
+
+  if (lowered.includes("reminder")) {
+    const reminderText = inputText.replace(/set reminder to|reminder to|remind me to/g, "").trim();
+    reminders.push(reminderText);
+    saveReminders();
+    return `Reminder set: ${reminderText}`;
+  }
+
+  if (lowered.includes("show reminders")) {
+    if (reminders.length === 0) return "You have no reminders.";
+    return "Your reminders: " + reminders.join(", ");
+  }
+
+  if (lowered.includes("search for")) {
+    const query = inputText.split("search for")[1].trim();
+    window.open(`https://www.google.com/search?q=${encodeURIComponent(query)}`, "_blank");
+    return `Searching Google for ${query}`;
+  }
+
+  if (lowered.includes("generate image") || lowered.includes("create image")) {
+    const prompt = inputText.replace(/generate image|create image/g, "").trim();
+    const { error, output } = await imageModel.run(prompt);
+    if (error) return "Sorry, I couldn't generate the image.";
+    appendMessage("Image generated:", "leo");
+    const img = document.createElement("img");
+    img.src = output;
+    chatDiv.appendChild(img);
+    chatDiv.scrollTop = chatDiv.scrollHeight;
+    return "Here is your image.";
+  }
+
+  // Chat fallback with advanced fallback model
+  let { error, output } = await chatModel.run(inputText);
+  if (error) {
+    ({ error, output } = await advancedChatModel.run(inputText));
+  }
+  if (error) return "Sorry, I didn't understand that.";
+  return output;
+}
+
+recognition.addEventListener("result", async (event) => {
+  const inputText = event.results[0][0].transcript;
+  appendMessage(inputText, "user");
+
+  const response = await handleCommand(inputText);
+  appendMessage(response, "leo");
+  speak(response);
+});
+
+recognition.addEventListener("end", () => {
+  startBtn.disabled = false;
+  stopBtn.disabled = true;
+});
+
+startBtn.onclick = () => {
+  recognition.start();
+  appendMessage("Listening...", "leo");
+  startBtn.disabled = true;
+  stopBtn.disabled = false;
+};
+
+stopBtn.onclick = () => {
+  recognition.stop();
+  appendMessage("Stopped listening.", "leo");
+  startBtn.disabled = false;
+  stopBtn.disabled = true;
+};
+</script>
+
+</body>
+</html>
